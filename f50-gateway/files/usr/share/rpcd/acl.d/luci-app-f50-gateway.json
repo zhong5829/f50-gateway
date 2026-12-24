@@ -1,0 +1,20 @@
+{
+	"luci-app-f50-gateway": {
+		"description": "Grant access to F50 Gateway service status, token and control",
+		"read": {
+			"ubus": {
+				"rc": [ "list" ],
+				"file": [ "read", "stat" ]
+			},
+			"file": {
+				"/etc/f50-gateway/token": [ "read" ]
+			},
+			"uci": [ "f50-gateway" ]
+		},
+		"write": {
+			"ubus": {
+				"rc": [ "init" ]
+			}
+		}
+	}
+}
