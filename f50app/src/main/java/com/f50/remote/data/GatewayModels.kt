@@ -13,7 +13,7 @@ import java.util.Locale
 /*
  * 模型与解析说明：
  * - 主要接口字段已与 f50-gateway 实际实现（gateway.py）核对；
- * - /api/bt/* 等依赖 unisoc-bluetooth 返回的接口保留
+ * - /api/bt 系列等依赖 unisoc-bluetooth 返回的接口保留
  *   "多候选键 + 有限深度兼容解析"，全部值均可空，未知字段忽略，
  *   界面同时展示原始 JSON 片段便于排查。
  */
