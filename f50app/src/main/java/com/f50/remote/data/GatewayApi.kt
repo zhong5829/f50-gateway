@@ -145,6 +145,67 @@ class GatewayApi(private val settings: SettingsRepository) {
     suspend fun btForget(address: String): Result<JsonObject> =
         request("/api/bt/forget", "POST", obj("address" to address))
 
+    // ===== 监控 / 设备控制 =====
+
+    /** POST /api/netmode：mode ∈ auto|sa_only|nsa|lte_only */
+    suspend fun netmode(mode: String): Result<JsonObject> =
+        request("/api/netmode", "POST", obj("mode" to mode))
+
+    /** POST /api/lock：锁小区（rat ∈ nr|lte） */
+    suspend fun lockCell(pci: Int, earfcn: Int, rat: String): Result<JsonObject> =
+        request(
+            "/api/lock", "POST",
+            buildJsonObject {
+                put("pci", pci)
+                put("earfcn", earfcn)
+                put("rat", rat)
+            }.toString(),
+        )
+
+    /** POST /api/lock/bands：锁频段（逗号分隔，如 "1,78"；传空串表示该制式不锁） */
+    suspend fun lockBands(nr: String, lte: String): Result<JsonObject> =
+        request(
+            "/api/lock/bands", "POST",
+            buildJsonObject {
+                put("nr", nr)
+                put("lte", lte)
+            }.toString(),
+        )
+
+    /** POST /api/lock/reset：全部锁恢复自动 */
+    suspend fun lockReset(): Result<JsonObject> = request("/api/lock/reset", "POST")
+
+    /** GET /api/hotspot：热点配置（不含密码）+ 运行时状态 */
+    suspend fun hotspot(): Result<JsonObject> = request("/api/hotspot")
+
+    /** POST /api/hotspot：{"enabled":bool} 开关热点 */
+    suspend fun hotspotSet(enabled: Boolean): Result<JsonObject> =
+        request("/api/hotspot", "POST", buildJsonObject { put("enabled", enabled) }.toString())
+
+    /** POST /api/hotspot/config：改 SSID/密码/频段/信道（uci wireless + reload） */
+    suspend fun hotspotConfig(
+        ssid: String?,
+        password: String?,
+        band: String?,
+        channel: String?,
+    ): Result<JsonObject> =
+        request(
+            "/api/hotspot/config", "POST",
+            buildJsonObject {
+                if (!ssid.isNullOrBlank()) put("ssid", ssid.trim())
+                if (!password.isNullOrBlank()) put("password", password)
+                if (!band.isNullOrBlank()) put("band", band)
+                if (!channel.isNullOrBlank()) put("channel", channel.trim())
+            }.toString(),
+        )
+
+    /** POST /api/control：op ∈ led_on|led_off|wifi_restart|modem_reset|reboot|net_restart */
+    suspend fun control(op: String): Result<JsonObject> =
+        request("/api/control", "POST", obj("op" to op))
+
+    /** GET /api/traffic_bill：流量账单 */
+    suspend fun trafficBill(): Result<JsonObject> = request("/api/traffic_bill")
+
     private companion object {
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }

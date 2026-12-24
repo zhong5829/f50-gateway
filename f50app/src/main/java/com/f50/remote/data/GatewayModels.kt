@@ -161,6 +161,271 @@ data class StatusSnapshot(
     }
 }
 
+// ====================== 监控页聚合模型（/api/status 扩展字段，全部可空） ======================
+
+/** 顶部状态条：制式 / 运营商 / QCI / RSRP / 最高温 */
+data class TopLine(
+    val rat: String?,
+    val operator: String?,
+    val qci: Int?,
+    val rsrp: Double?,
+    val hottest: Double?,
+)
+
+/** 实时网速（网关换算 B/s，首次采样为 null） */
+data class RatesInfo(
+    val rxRate: Double?,
+    val txRate: Double?,
+    val rx: Double?,
+    val tx: Double?,
+    val iface: String?,
+)
+
+data class WanInfo(val iface: String?, val ip: String?, val up: Boolean?)
+
+/** Wi-Fi 热点状态（来自 mu300status info.wifi） */
+data class HotspotInfo(
+    val enabled: Boolean?,
+    val up: Boolean?,
+    val ssid: String?,
+    val band: String?,
+    val channel: String?,
+    val enc: String?,
+    val clients: Int?,
+    val clientList: List<HotspotClient>,
+)
+
+data class HotspotClient(val mac: String?, val host: String?, val ip: String?)
+
+/** 蓝牙简况（来自 unisoc-bluetooth status） */
+data class BtBrief(val power: Boolean?, val connectedHeadset: String?)
+
+data class TempsInfo(
+    val soc: Double?,
+    val cpu: Double?,
+    val modem: Double?,
+    val board: Double?,
+    val hottest: Double?,
+)
+
+data class BatteryInfo(
+    val present: Boolean?,
+    val capacity: Int?,
+    val status: String?,
+    val volt: Double?,
+    val ua: Double?,
+    val usb: Boolean?,
+)
+
+data class SysInfo(
+    val cpuPercent: Double?,
+    val memTotal: Double?, // KB
+    val memUsed: Double?, // KB
+    val uptime: Double?, // 秒
+)
+
+/** 小区信息（来自 mu300dash cells 缓存，含运营商 / QCI / AMBR / 邻区） */
+data class CellInfo(
+    val operator: String?,
+    val qci: Int?,
+    val ambrDl: Double?,
+    val ambrUl: Double?,
+    val band: Int?,
+    val arfcn: Int?,
+    val pci: Int?,
+    val rsrp: Double?,
+    val rsrq: Double?,
+    val sinr: Double?,
+    val bwMhz: Double?,
+    val act: Int?,
+    val sigSrc: String?,
+)
+
+/** 锁网状态（来自 mu300dash lock_get） */
+data class LockInfo(
+    val mode: String?, // auto / sa / nsa / 4g
+    val nrLocked: String?,
+    val lteLocked: String?,
+    val nrCaps: String?,
+    val lteCaps: String?,
+    val cell: String?,
+)
+
+data class ServiceStatus(val name: String, val running: Boolean)
+
+/** 流量账单（来自 unisoc.traffic） */
+data class TrafficBill(
+    val available: Boolean?,
+    val planName: String?,
+    val monthlyLimit: Double?, // 字节，0 = 未设置套餐
+    val monthUsed: Double?,
+    val cycleUsed: Double?,
+    val cycleStart: String?,
+    val cycleEnd: String?,
+    val remaining: Double?,
+    val overLimit: Boolean?,
+    val months: List<MonthUsage>,
+)
+
+data class MonthUsage(val date: String?, val rx: Double?, val tx: Double?)
+
+/** 监控页一次 /api/status 的完整聚合 */
+data class MonitorData(
+    val topline: TopLine?,
+    val rates: RatesInfo?,
+    val wan: WanInfo?,
+    val netmode: String?, // auto / sa_only / nsa / lte_only
+    val netmodeRaw: String?,
+    val hotspot: HotspotInfo?,
+    val bt: BtBrief?,
+    val temps: TempsInfo?,
+    val battery: BatteryInfo?,
+    val sys: SysInfo?,
+    val cell: CellInfo?,
+    val lock: LockInfo?,
+    val trafficBill: TrafficBill?,
+    val services: List<ServiceStatus>,
+) {
+    companion object {
+        fun from(root: JsonElement): MonitorData {
+            val obj = root as? JsonObject ?: JsonObject(emptyMap())
+            val topline = obj.objOf("topline")?.let {
+                TopLine(
+                    rat = it.strOf("rat"),
+                    operator = it.strOf("operator"),
+                    qci = it.intOf("qci"),
+                    rsrp = it.numOf("rsrp"),
+                    hottest = it.numOf("hottest"),
+                )
+            }
+            val rates = obj.objOf("rates")?.let {
+                RatesInfo(
+                    rxRate = it.numOf("rx_rate"),
+                    txRate = it.numOf("tx_rate"),
+                    rx = it.numOf("rx"),
+                    tx = it.numOf("tx"),
+                    iface = it.strOf("iface"),
+                )
+            }
+            val wan = obj.objOf("wan")?.let {
+                WanInfo(iface = it.strOf("iface"), ip = it.strOf("ip"), up = it.boolOf("up"))
+            }
+            val hotspot = obj.objOf("hotspot")?.let {
+                HotspotInfo(
+                    enabled = it.boolOf("enabled"),
+                    up = it.boolOf("up"),
+                    ssid = it.strOf("ssid"),
+                    band = it.strOf("band"),
+                    channel = it.strOf("channel"),
+                    enc = it.strOf("enc"),
+                    clients = it.intOf("clients"),
+                    clientList = it.arrOf("client_list")?.mapNotNull { c ->
+                        (c as? JsonObject)?.let { o ->
+                            HotspotClient(mac = o.strOf("mac"), host = o.strOf("host"), ip = o.strOf("ip"))
+                        }
+                    } ?: emptyList(),
+                )
+            }
+            val bt = obj.objOf("bt")?.let {
+                BtBrief(power = it.boolOf("power"), connectedHeadset = it.strOf("connected_headset"))
+            }
+            val temps = obj.objOf("temps")?.let {
+                TempsInfo(
+                    soc = it.numOf("soc"),
+                    cpu = it.numOf("cpu"),
+                    modem = it.numOf("modem"),
+                    board = it.numOf("board"),
+                    hottest = it.numOf("hottest"),
+                )
+            }
+            val battery = obj.objOf("battery")?.let {
+                BatteryInfo(
+                    present = it.boolOf("present"),
+                    capacity = it.intOf("capacity"),
+                    status = it.strOf("status"),
+                    volt = it.numOf("volt"),
+                    ua = it.numOf("ua"),
+                    usb = it.boolOf("usb"),
+                )
+            }
+            val sys = obj.objOf("sys")?.let {
+                SysInfo(
+                    cpuPercent = it.numOf("cpu_percent"),
+                    memTotal = it.numOf("mem_total"),
+                    memUsed = it.numOf("mem_used"),
+                    uptime = it.numOf("uptime"),
+                )
+            }
+            val cell = obj.objOf("cell")?.let {
+                CellInfo(
+                    operator = it.strOf("operator"),
+                    qci = it.intOf("qci"),
+                    ambrDl = it.numOf("ambr_dl"),
+                    ambrUl = it.numOf("ambr_ul"),
+                    band = it.intOf("band"),
+                    arfcn = it.intOf("arfcn"),
+                    pci = it.intOf("pci"),
+                    rsrp = it.numOf("rsrp"),
+                    rsrq = it.numOf("rsrq"),
+                    sinr = it.numOf("sinr"),
+                    bwMhz = it.numOf("bw_mhz"),
+                    act = it.intOf("act"),
+                    sigSrc = it.strOf("sig_src"),
+                )
+            }
+            val lock = obj.objOf("lock")?.let {
+                LockInfo(
+                    mode = it.objOf("mode")?.strOf("label"),
+                    nrLocked = it.objOf("nr")?.strOf("locked"),
+                    lteLocked = it.objOf("lte")?.strOf("locked"),
+                    nrCaps = it.objOf("caps")?.strOf("nr"),
+                    lteCaps = it.objOf("caps")?.strOf("lte"),
+                    cell = it.strOf("cell"),
+                )
+            }
+            val bill = obj.objOf("traffic_bill")?.let {
+                TrafficBill(
+                    available = it.boolOf("available"),
+                    planName = it.strOf("plan_name"),
+                    monthlyLimit = it.numOf("monthly_limit"),
+                    monthUsed = it.numOf("month_used"),
+                    cycleUsed = it.numOf("cycle_used"),
+                    cycleStart = it.strOf("cycle_start"),
+                    cycleEnd = it.strOf("cycle_end"),
+                    remaining = it.numOf("remaining"),
+                    overLimit = it.boolOf("over_limit"),
+                    months = it.arrOf("months")?.mapNotNull { m ->
+                        (m as? JsonObject)?.let { o ->
+                            MonthUsage(date = o.strOf("date"), rx = o.numOf("rx"), tx = o.numOf("tx"))
+                        }
+                    } ?: emptyList(),
+                )
+            }
+            val services = obj.arrOf("services")?.mapNotNull { s ->
+                (s as? JsonObject)?.let { o ->
+                    ServiceStatus(name = o.strOf("name") ?: "", running = o.boolOf("running") ?: false)
+                }
+            } ?: emptyList()
+            return MonitorData(
+                topline = topline,
+                rates = rates,
+                wan = wan,
+                netmode = obj.strOf("netmode"),
+                netmodeRaw = obj.strOf("netmode_raw"),
+                hotspot = hotspot,
+                bt = bt,
+                temps = temps,
+                battery = battery,
+                sys = sys,
+                cell = cell,
+                lock = lock,
+                trafficBill = bill,
+                services = services,
+            )
+        }
+    }
+}
+
 /** WS 事件 */
 data class WsEvent(
     val type: String,
@@ -368,6 +633,16 @@ internal fun JsonObject.boolOf(vararg keys: String): Boolean? =
 
 internal fun JsonObject.objOf(vararg keys: String): JsonObject? =
     keys.firstNotNullOfOrNull { this[it] as? JsonObject }
+
+/** 取第一个存在的数字型字段（兼容数字/字符串内容） */
+internal fun JsonObject.numOf(vararg keys: String): Double? =
+    keys.firstNotNullOfOrNull { key ->
+        (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toDoubleOrNull()
+    }
+
+/** 取第一个存在的整数字段 */
+internal fun JsonObject.intOf(vararg keys: String): Int? =
+    numOf(*keys)?.toInt()
 
 internal fun JsonObject.arrOf(vararg keys: String): JsonArray? =
     keys.firstNotNullOfOrNull { this[it] as? JsonArray }

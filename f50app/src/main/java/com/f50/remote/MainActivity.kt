@@ -152,7 +152,11 @@ private fun AppRoot(pendingRoute: MutableState<String>) {
             startDestination = NavRoutes.MONITOR,
             modifier = Modifier.padding(padding),
         ) {
-            composable(NavRoutes.MONITOR) { MonitorScreen() }
+            composable(NavRoutes.MONITOR) {
+                MonitorScreen(onOpenBluetooth = {
+                    navController.navigate(NavRoutes.BLUETOOTH) { launchSingleTop = true }
+                })
+            }
             composable(NavRoutes.SMS) { SmsScreen() }
             composable(NavRoutes.TAKECODE) { TakeCodeScreen() }
             composable(NavRoutes.CALL) { CallScreen() }
