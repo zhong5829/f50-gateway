@@ -1190,6 +1190,24 @@ def bt_call(action, extra=None):
     return {"ok": True, "data": data}
 
 
+def bt_norm_device(d):
+    """BlueZ 命名（Address/Name/Connected/...）→ App 契约小写键。"""
+    if not isinstance(d, dict):
+        return None
+    addr = str(d.get("Address") or d.get("address") or "").strip()
+    if not addr:
+        return None
+    return {
+        "address": addr,
+        "name": str(d.get("Name") or d.get("Alias") or d.get("name") or addr),
+        "connected": bool(d.get("Connected", d.get("connected", False))),
+        "paired": bool(d.get("Paired", d.get("paired", False))),
+        "rssi": d.get("RSSI", d.get("rssi")),
+        "services_resolved": bool(d.get("ServicesResolved", False)),
+        "uuids": d.get("UUIDs") or [],
+    }
+
+
 def bt_job_wait(resp, timeout=30):
     """pair/connect 等操作返回异步 job（{"ok":true,"job":token}），轮询 events 等到终态后合并。"""
     if not (isinstance(resp, dict) and resp.get("ok") and resp.get("job")):
@@ -1474,17 +1492,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/bt/status":
             resp = bt_call("status")
             if isinstance(resp, dict):
-                # 归一化：App 需要 power 布尔与 devices 列表（守护原字段为 power_state 文本）
+                # 归一化：App 需要 power 布尔与 devices 小写键列表（守护原字段为 power_state/BlueZ 命名）
                 resp["power"] = str(resp.get("power_state") or "").lower() == "on"
-                resp.setdefault("devices", [])
+                resp["devices"] = [nd for nd in (bt_norm_device(d) for d in resp.get("devices") or []) if nd]
             return self.send_json(200, resp)
         if path == "/api/bt/devices":
             resp = bt_call("status")
             devices = []
             if isinstance(resp, dict):
-                for d in resp.get("devices") or []:
-                    if isinstance(d, dict) and d.get("address"):
-                        devices.append(d)
+                devices = [nd for nd in (bt_norm_device(d) for d in resp.get("devices") or []) if nd]
+                for d in devices:
+                    if d["paired"]:
+                        continue
+                devices.sort(key=lambda x: (not x["paired"], x["address"]))
             return self.send_json(200, {"ok": True, "devices": devices,
                                         "power_state": (resp or {}).get("power_state")})
         if path == "/api/status":
