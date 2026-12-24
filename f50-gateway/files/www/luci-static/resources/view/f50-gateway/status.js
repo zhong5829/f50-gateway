@@ -7,23 +7,33 @@
 'require ui';
 'require dom';
 
-var callRcList = rpc.declare({
-	object: 'rc',
-	method: 'list',
+/* 状态与控制不走 rc/ubus 服务列表（rpcd 的 rc list 不包含该脚本），
+   直接通过 rpcd file.exec 调用 /etc/init.d/f50-gateway，ACL 已按命令粒度放行 */
+var execSvc = rpc.declare({
+	object: 'file',
+	method: 'exec',
+	params: [ 'command', 'params', 'env' ],
 	expect: { '': {} }
 });
 
-var callRcInit = rpc.declare({
-	object: 'rc',
-	method: 'init',
-	params: [ 'name', 'action' ],
-	expect: { '': {} }
-});
+function svc(action) {
+	return execSvc('/etc/init.d/f50-gateway', [action], {});
+}
+
+function readStatus() {
+	return svc('status').then(function (res) {
+		var out = ((res && (res.stdout || '')) + '').trim();
+		/* status 输出可能为 "inactive"/"running"，或带 \n 的多行；统一判断 */
+		return { running: /(^|\n)\s*running\s*(\n|$)/i.test(out) && !/inactive/i.test(out), raw: out || '(no output)' };
+	}).catch(function () {
+		return { running: false, raw: _('读取失败（可能需要重新登录 LuCI 以刷新权限）') };
+	});
+}
 
 return view.extend({
 	load: function () {
 		return Promise.all([
-			L.resolveDefault(callRcList(), {}),
+			readStatus(),
 			L.resolveDefault(fs.read('/etc/f50-gateway/token'), ''),
 			uci.load('f50-gateway')
 		]);
@@ -31,40 +41,33 @@ return view.extend({
 
 	handleAction: function (action, ev) {
 		var self = this;
-		return callRcInit('f50-gateway', action).then(function (ret) {
-			ui.addNotification(null,
-				E('p', {}, (ret && ret !== 0)
-					? _('指令执行失败') + ': ' + action
-					: _('已执行') + ': ' + action),
-				(ret && ret !== 0) ? 'error' : 'info');
-			return Promise.all([L.resolveDefault(callRcList(), {})]).then(function (r) {
-				self.updateStatus(r[0] || {});
-			});
+		return svc(action).then(function () {
+			ui.addNotification(null, E('p', {}, _('已执行') + ': ' + action), 'info');
+			window.setTimeout(function () {
+				readStatus().then(function (st) { self.updateStatus(st); });
+			}, 1200);
+		}).catch(function (e) {
+			ui.addNotification(null, E('p', {}, _('指令执行失败') + ': ' + (e && e.message ? e.message : action)), 'error');
 		});
 	},
 
-	updateStatus: function (list) {
-		var info = list['f50-gateway'] || {};
+	updateStatus: function (st) {
 		var node = document.getElementById('f50gw-state');
 		if (node) {
-			var running = !!info.running;
-			var enabled = !!info.enabled;
 			dom.content(node, [
-				running
+				st.running
 					? E('span', { 'style': 'color:green; font-weight:bold' }, _('运行中'))
 					: E('span', { 'style': 'color:red; font-weight:bold' }, _('未运行')),
-				' / ',
-				enabled ? _('开机自启已启用') : _('开机自启未启用')
+				E('div', { 'style': 'font-size:80%; color:#888; margin-top:4px; font-family:monospace' }, st.raw)
 			]);
 		}
 	},
 
 	render: function (res) {
 		var self = this;
-		var list = res[0] || {};
+		var st = res[0] || { running: false, raw: '' };
 		var token = (res[1] || '').trim();
 		var port = uci.get('f50-gateway', 'main', 'port') || '9470';
-		var info = list['f50-gateway'] || {};
 
 		var statusCell = E('td', { 'id': 'f50gw-state' });
 		var table = E('table', { 'class': 'table' }, [
@@ -116,12 +119,10 @@ return view.extend({
 			])
 		]);
 
-		this.updateStatus(list);
+		this.updateStatus(st);
 
 		poll.add(L.bind(function () {
-			return L.resolveDefault(callRcList(), {}).then(function (l) {
-				self.updateStatus(l || {});
-			});
+			return readStatus().then(function (s) { self.updateStatus(s); });
 		}, this), 5);
 
 		return body;

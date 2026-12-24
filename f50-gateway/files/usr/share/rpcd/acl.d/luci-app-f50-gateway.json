@@ -3,17 +3,25 @@
 		"description": "Grant access to F50 Gateway service status, token and control",
 		"read": {
 			"ubus": {
-				"rc": [ "list" ],
-				"file": [ "read", "stat" ]
+				"file": [ "read", "stat", "exec" ]
 			},
 			"file": {
-				"/etc/f50-gateway/token": [ "read" ]
+				"/etc/f50-gateway/token": [ "read" ],
+				"/etc/init.d/f50-gateway status": [ "exec" ],
+				"/etc/init.d/f50-gateway restart": [ "exec" ],
+				"/etc/init.d/f50-gateway stop": [ "exec" ],
+				"/etc/init.d/f50-gateway start": [ "exec" ]
 			},
 			"uci": [ "f50-gateway" ]
 		},
 		"write": {
 			"ubus": {
-				"rc": [ "init" ]
+				"file": [ "exec" ]
+			},
+			"file": {
+				"/etc/init.d/f50-gateway restart": [ "exec" ],
+				"/etc/init.d/f50-gateway stop": [ "exec" ],
+				"/etc/init.d/f50-gateway start": [ "exec" ]
 			}
 		}
 	}
