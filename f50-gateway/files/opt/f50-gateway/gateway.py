@@ -669,9 +669,14 @@ def parse_sms_file(path):
         body = "\n".join(lines[header_end:]).strip() if fields else stripped
         sender = fields.get("from") or fields.get("sender") or fields.get("number") or fields.get("addr") or ""
         to = fields.get("to") or ""
-        ts = fields.get("time") or fields.get("date") or fields.get("timestamp") or ""
+        ts = fields.get("received") or fields.get("scts") or fields.get("time") or fields.get("date") or fields.get("timestamp") or ""
+        # 实际格式：status: read/unread；兼容 read/seen 键
+        status_raw = str(fields.get("status") or "").lower()
         read_raw = fields.get("read") or fields.get("seen") or ""
-        read = str(read_raw).lower() not in ("0", "false", "no", "")
+        if status_raw:
+            read = status_raw == "read"
+        else:
+            read = str(read_raw).lower() not in ("0", "false", "no", "")
         sms_id = fields.get("id") or path.stem
     sms = {
         "id": str(sms_id),
@@ -1155,7 +1160,7 @@ BT_TIMEOUT = 5
 
 
 def bt_call(action, extra=None):
-    """调 unisoc-bluetooth rpcd 后端：ubus call unisoc-bluetooth call '{"request":"<json>"}'"""
+    """调 unisoc-bluetooth ubus 对象：方法名即 action，参数 {"request":"<json字符串>"}（已实测核实）"""
     inner = {"action": action}
     if extra:
         inner.update(extra)
@@ -1164,7 +1169,7 @@ def bt_call(action, extra=None):
         return {"ok": True, "action": action, "status": "powered",
                 "devices": [{"address": "AA:BB:CC:DD:EE:FF", "name": "MockBuds", "connected": False}]}
     try:
-        p = subprocess.run([UBUS, "call", "unisoc-bluetooth", "call", envelope],
+        p = subprocess.run([UBUS, "call", "unisoc-bluetooth", action, envelope],
                            capture_output=True, text=True, timeout=BT_TIMEOUT, errors="replace")
     except (OSError, subprocess.TimeoutExpired):
         return {"ok": False, "error": "bluetooth_service_unavailable"}
