@@ -23,11 +23,15 @@ function svc(action) {
 function readStatus(token, port) {
 	var execInfo = '';
 	return svc('status').then(function (res) {
-		var out = ((res && res.stdout) || '').trim();
-		var code = (res && typeof res.code === 'number') ? res.code : '?';
-		var errout = ((res && res.stderr) || '').trim();
-		execInfo = 'exec code=' + code + ' out="' + out + '"' + (errout ? ' err="' + errout + '"' : '');
-		var running = /running/i.test(out) && !/inactive/i.test(out);
+		if (!res || typeof res.stdout === 'undefined')
+			execInfo = 'exec 响应异常: ' + JSON.stringify(res) + '（若为权限问题请退出 LuCI 重新登录）';
+		else {
+			var out = ((res.stdout) || '').trim();
+			var code = (typeof res.code === 'number') ? res.code : '?';
+			var errout = ((res.stderr) || '').trim();
+			execInfo = 'exec code=' + code + ' out="' + out + '"' + (errout ? ' err="' + errout + '"' : '');
+		}
+		var running = /running/i.test(execInfo) && !/inactive/i.test(execInfo);
 		return { running: running, health: null, raw: execInfo };
 	}).catch(function (e) {
 		execInfo = _('exec 失败') + ': ' + (e && e.message ? e.message : '?');
