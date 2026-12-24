@@ -1,0 +1,3 @@
+config gateway 'main'
+	option port '9470'
+	option loglevel 'info'

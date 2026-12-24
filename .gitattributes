@@ -1,0 +1,5 @@
+# 一律 LF：alpine 容器里的 sh 脚本和 CI YAML 不能带 CRLF
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jar binary

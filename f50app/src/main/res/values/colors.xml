@@ -1,0 +1,4 @@
+<resources>
+    <!-- 自适应图标背景色（占位） -->
+    <color name="ic_launcher_background">#0F766E</color>
+</resources>

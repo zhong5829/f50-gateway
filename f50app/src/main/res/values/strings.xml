@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">F50 遥控</string>
+    <string name="widget_description">F50 设备状态与快捷入口</string>
+    <string name="widget_signal_default">信号：—</string>
+    <string name="widget_traffic_default">流量：—</string>
+    <string name="widget_code_empty">待取：暂无</string>
+    <string name="widget_btn_call">拨号</string>
+    <string name="widget_btn_takecode">取件码</string>
+</resources>

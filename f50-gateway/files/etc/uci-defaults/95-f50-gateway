@@ -1,0 +1,9 @@
+#!/bin/sh
+# f50-gateway: enable and start the service after install/first boot
+
+[ -x /etc/init.d/f50-gateway ] || exit 0
+
+/etc/init.d/f50-gateway enable 2>/dev/null || true
+/etc/init.d/f50-gateway start 2>/dev/null || true
+
+exit 0

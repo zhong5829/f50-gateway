@@ -1,0 +1,92 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# P2 预留（实验性 best-effort 工作流）：
+#   目标：从 dikeckaan/mu300-linux @6f1bebdd54 归档交叉编译 aarch64 用户态音频工具
+#   （tools/hfp/build.sh、tools/pcmhost/build.sh、tools/ctlset/build.sh），
+#   产出尽量 -static 的 aarch64 二进制，供日后在 MU300（F50）上启用通话音频栈。
+#
+#   背景见 f:\f50\F50远程管理与通话方案-调研设计.md §3/§5：
+#   公开镜像已退役通话音频，需重建 audio extra；设备实际运行内核为 7.2.8。
+#
+#   本工作流允许失败（continue-on-error），失败不影响仓库主 CI；
+#   build.sh 的实际参数以归档内脚本为准，失败时请查看 Actions 日志。
+#
+# TODO(P2): 内核模块（ko）部分暂未纳入——需先确认设备内核版本（当前 7.2.8）与
+#   内核头文件/源码获取方式后，再补充 kernel module 交叉编译任务。
+# ─────────────────────────────────────────────────────────────────────────────
+name: 构建 MU300 音频栈（实验性）
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-audio.yml"
+
+jobs:
+  build-audio:
+    name: 交叉编译音频工具 (aarch64)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      image: ubuntu:22.04
+    env:
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      CC: aarch64-linux-gnu-gcc
+      CFLAGS: -O2 -static
+      LDFLAGS: -static
+    steps:
+      - name: 安装依赖与交叉工具链
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl tar gzip file build-essential gcc-aarch64-linux-gnu
+
+      - name: 下载 mu300-linux 源码归档
+        run: |
+          curl -fL --retry 3 \
+            https://github.com/dikeckaan/mu300-linux/archive/6f1bebdd54.tar.gz \
+            -o /tmp/mu300-linux.tar.gz
+
+      - name: 解压源码
+        run: |
+          mkdir -p /tmp/src
+          tar -xzf /tmp/mu300-linux.tar.gz -C /tmp/src --strip-components=1
+          ls -la /tmp/src/tools
+
+      - name: 编译 tools/hfp
+        working-directory: /tmp/src/tools/hfp
+        run: |
+          chmod +x build.sh || true
+          ./build.sh
+
+      - name: 编译 tools/pcmhost
+        working-directory: /tmp/src/tools/pcmhost
+        run: |
+          chmod +x build.sh || true
+          ./build.sh
+
+      - name: 编译 tools/ctlset
+        working-directory: /tmp/src/tools/ctlset
+        run: |
+          chmod +x build.sh || true
+          ./build.sh
+
+      - name: 收集 aarch64 产物
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE:-.}/artifacts"
+          # 从工具目录中找出可执行文件，仅保留 aarch64 架构产物
+          while IFS= read -r f; do
+            if file "$f" | grep -qi 'ARM aarch64'; then
+              cp "$f" "${GITHUB_WORKSPACE:-.}/artifacts/$(basename "$f")"
+            fi
+          done < <(find /tmp/src/tools -type f -perm /111)
+          ls -la "${GITHUB_WORKSPACE:-.}/artifacts"
+          file "${GITHUB_WORKSPACE:-.}/artifacts/"* || true
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: mu300-audio-tools-aarch64
+          path: artifacts/
+          if-no-files-found: warn

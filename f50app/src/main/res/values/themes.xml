@@ -1,0 +1,4 @@
+<resources>
+    <!-- Compose 自绘界面，宿主主题仅提供 NoActionBar 容器 -->
+    <style name="Theme.F50Remote" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

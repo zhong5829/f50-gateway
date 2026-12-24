@@ -1,0 +1,34 @@
+name: build-gateway
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "f50-gateway/**"
+      - ".github/workflows/build-gateway.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build APKv3 in Alpine edge container
+        run: |
+          docker run --rm \
+            -v "$PWD":/work \
+            -w /work \
+            alpine:edge \
+            sh -c "apk add --no-cache apk-tools >/dev/null 2>&1 || true; sh f50-gateway/build-apk.sh"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: f50-gateway-apk
+          path: |
+            f50-gateway/out/*.apk
+            f50-gateway/out/SHA256SUMS
+          if-no-files-found: error
