@@ -359,7 +359,7 @@ internal fun JsonObject.strOf(vararg keys: String): String? =
 /** 取第一个存在的布尔字段（兼容 1/0、"true"/"false"） */
 internal fun JsonObject.boolOf(vararg keys: String): Boolean? =
     keys.firstNotNullOfOrNull { key ->
-        when ((this[key] as? JsonPrimitive)?.contentOrNull) {
+        when ((this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content) {
             "true", "1" -> true
             "false", "0" -> false
             else -> null

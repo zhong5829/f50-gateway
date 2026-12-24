@@ -95,11 +95,11 @@ class GatewaySocket {
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (continuation.isActive) continuation.resume(false)
+                    if (continuation.isActive) continuation.resume(false, null)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (continuation.isActive) continuation.resume(opened)
+                    if (continuation.isActive) continuation.resume(opened, null)
                 }
             })
             webSocket = ws
