@@ -1190,6 +1190,31 @@ def bt_call(action, extra=None):
     return {"ok": True, "data": data}
 
 
+def bt_job_wait(resp, timeout=30):
+    """pair/connect 等操作返回异步 job（{"ok":true,"job":token}），轮询 events 等到终态后合并。"""
+    if not (isinstance(resp, dict) and resp.get("ok") and resp.get("job")):
+        return resp
+    token = resp["job"]
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        ev = bt_call("events", {"after": 0, "wait": min(5, max(1, int(deadline - time.time())))})
+        for e in ev.get("events", []) or []:
+            if e.get("type") != "job":
+                continue
+            d = e.get("data") if isinstance(e.get("data"), dict) else e
+            if token in (d.get("token"), d.get("id")):
+                state = d.get("state")
+                if state and state != "running":
+                    resp["job_state"] = state
+                    if d.get("error"):
+                        resp["job_error"] = d["error"]
+                    resp["ok"] = state == "done"
+                    return resp
+        time.sleep(0.4)
+    resp.setdefault("job_state", "timeout")
+    return resp
+
+
 def fetch_status():
     """聚合监控信息：子调用失败互不阻塞，总超时 5s。"""
     result = {"signal": None, "power": None, "traffic": None}
@@ -1447,12 +1472,21 @@ class Handler(BaseHTTPRequestHandler):
             pending, taken = get_takecodes()
             return self.send_json(200, {"ok": True, "pending": pending, "taken": taken})
         if path == "/api/bt/status":
-            return self.send_json(200, bt_call("status"))
+            resp = bt_call("status")
+            if isinstance(resp, dict):
+                # 归一化：App 需要 power 布尔与 devices 列表（守护原字段为 power_state 文本）
+                resp["power"] = str(resp.get("power_state") or "").lower() == "on"
+                resp.setdefault("devices", [])
+            return self.send_json(200, resp)
         if path == "/api/bt/devices":
             resp = bt_call("status")
-            if not resp.get("ok"):
-                resp = bt_call("gatt_list")
-            return self.send_json(200, resp)
+            devices = []
+            if isinstance(resp, dict):
+                for d in resp.get("devices") or []:
+                    if isinstance(d, dict) and d.get("address"):
+                        devices.append(d)
+            return self.send_json(200, {"ok": True, "devices": devices,
+                                        "power_state": (resp or {}).get("power_state")})
         if path == "/api/status":
             st = fetch_status()
             st["ok"] = True
@@ -1504,14 +1538,36 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_takecode_taken(m.group(1))
         if path == "/api/takecodes/mark":
             return self.api_takecode_mark()
-        m = re.fullmatch(r"/api/bt/(scan|pair|pair_reply|connect|disconnect|forget|trust)", path)
+        m = re.fullmatch(r"/api/bt/(scan|power|pair|pair_reply|connect|disconnect|forget|trust)", path)
         if m:
             body = self.read_json_body()
             action = m.group(1)
-            if action in ("pair", "connect", "disconnect", "forget") and not str(body.get("address") or "").strip():
-                raise ApiError(400, "bad_request", "address_required")
-            extra = {k: v for k, v in body.items() if k != "action"}
-            return self.send_json(200, bt_call(action, extra))
+            if action == "power":
+                resp = bt_call("power", {"enabled": bool(body.get("enabled"))})
+                return self.send_json(200, bt_job_wait(resp, timeout=25))
+            if action == "scan":
+                enabled = body.get("enabled")
+                enabled = True if enabled is None else bool(enabled)
+                if enabled:
+                    # 守护要求先开机才能扫描（power_state off 时直接扫描无效）
+                    st = bt_call("status")
+                    if isinstance(st, dict) and str(st.get("power_state") or "").lower() != "on":
+                        bt_job_wait(bt_call("power", {"enabled": True}), timeout=25)
+                return self.send_json(200, bt_call("scan", {"enabled": enabled}))
+            if action == "pair_reply":
+                inner = {"id": body.get("id"), "accept": bool(body.get("accept")), "value": body.get("value", "")}
+                return self.send_json(200, bt_call("pair_reply", inner))
+            if action in ("pair", "connect", "disconnect", "forget", "trust"):
+                addr = str(body.get("address") or "").strip().upper()
+                if not addr:
+                    raise ApiError(400, "bad_request", "address_required")
+                extra = {"device": addr}
+                if action == "trust":
+                    extra["enabled"] = bool(body.get("enabled", True))
+                resp = bt_call(action, extra)
+                timeout = 45 if action in ("pair", "connect") else 12
+                return self.send_json(200, bt_job_wait(resp, timeout=timeout))
+            raise ApiError(404, "not_found")
         raise ApiError(404, "not_found")
 
     def api_sms_send(self):
