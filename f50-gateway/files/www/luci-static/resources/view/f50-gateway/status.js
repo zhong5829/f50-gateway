@@ -20,31 +20,65 @@ function svc(action) {
 	return execSvc('/etc/init.d/f50-gateway', [action], {});
 }
 
-function readStatus() {
+function readStatus(token, port) {
+	var execInfo = '';
 	return svc('status').then(function (res) {
-		var out = ((res && (res.stdout || '')) + '').trim();
-		/* status 输出可能为 "inactive"/"running"，或带 \n 的多行；统一判断 */
-		return { running: /(^|\n)\s*running\s*(\n|$)/i.test(out) && !/inactive/i.test(out), raw: out || '(no output)' };
-	}).catch(function () {
-		return { running: false, raw: _('读取失败（可能需要重新登录 LuCI 以刷新权限）') };
+		var out = ((res && res.stdout) || '').trim();
+		var code = (res && typeof res.code === 'number') ? res.code : '?';
+		var errout = ((res && res.stderr) || '').trim();
+		execInfo = 'exec code=' + code + ' out="' + out + '"' + (errout ? ' err="' + errout + '"' : '');
+		var running = /running/i.test(out) && !/inactive/i.test(out);
+		return { running: running, health: null, raw: execInfo };
+	}).catch(function (e) {
+		execInfo = _('exec 失败') + ': ' + (e && e.message ? e.message : '?');
+		return { running: false, health: null, raw: execInfo };
+	}).then(function (st) {
+		/* 双通道：直接问网关 /api/health（不依赖任何 ACL） */
+		if (!token)
+			return Object.assign(st, { raw: st.raw + '\n' + _('令牌读取失败——请退出 LuCI 重新登录以刷新权限') });
+		return fetch('http://192.168.77.1:' + port + '/api/health', {
+			headers: { 'Authorization': 'Bearer ' + token }
+		}).then(function (r) {
+			return r.json().then(function (j) {
+				var ok = !!(j && j.ok);
+				return Object.assign(st, {
+					running: st.running || ok,
+					health: ok,
+					raw: st.raw + '\n' + _('网关健康检查') + ': ' + (ok ? 'ok' : JSON.stringify(j))
+				});
+			});
+		}).catch(function (e) {
+			return Object.assign(st, {
+				health: false,
+				raw: st.raw + '\n' + _('网关健康检查失败') + ': ' + (e && e.message ? e.message : '?')
+			});
+		});
 	});
 }
 
 return view.extend({
 	load: function () {
 		return Promise.all([
-			readStatus(),
+			readStatus(null, '9470'),
 			L.resolveDefault(fs.read('/etc/f50-gateway/token'), ''),
 			uci.load('f50-gateway')
-		]);
+		]).then(function (res) {
+			/* 令牌与端口就绪后再做一次完整状态读取（含健康检查） */
+			var token = (res[1] || '').trim();
+			var port = res[2] && uci.get('f50-gateway', 'main', 'port') || '9470';
+			return readStatus(token, port).then(function (st) {
+				return { st: st, token: token, port: port };
+			});
+		});
 	},
 
 	handleAction: function (action, ev) {
 		var self = this;
+		var cfg = this._cfg || {};
 		return svc(action).then(function () {
 			ui.addNotification(null, E('p', {}, _('已执行') + ': ' + action), 'info');
 			window.setTimeout(function () {
-				readStatus().then(function (st) { self.updateStatus(st); });
+				readStatus(cfg.token, cfg.port).then(function (st) { self.updateStatus(st); });
 			}, 1200);
 		}).catch(function (e) {
 			ui.addNotification(null, E('p', {}, _('指令执行失败') + ': ' + (e && e.message ? e.message : action)), 'error');
@@ -65,9 +99,10 @@ return view.extend({
 
 	render: function (res) {
 		var self = this;
-		var st = res[0] || { running: false, raw: '' };
-		var token = (res[1] || '').trim();
-		var port = uci.get('f50-gateway', 'main', 'port') || '9470';
+		var st = (res && res.st) || { running: false, raw: '' };
+		var token = (res && res.token) || '';
+		var port = (res && res.port) || '9470';
+		this._cfg = { token: token, port: port };
 
 		var statusCell = E('td', { 'id': 'f50gw-state' });
 		var table = E('table', { 'class': 'table' }, [
@@ -122,7 +157,7 @@ return view.extend({
 		this.updateStatus(st);
 
 		poll.add(L.bind(function () {
-			return readStatus().then(function (s) { self.updateStatus(s); });
+			return readStatus(token, port).then(function (s) { self.updateStatus(s); });
 		}, this), 5);
 
 		return body;
