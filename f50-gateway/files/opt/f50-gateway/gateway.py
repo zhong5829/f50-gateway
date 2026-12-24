@@ -631,7 +631,11 @@ def urc_log_tail():
 
 SMS_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,80}$")
 SMS_HEADER_KEYS = ("from", "sender", "number", "addr", "address", "to", "time",
-                   "date", "timestamp", "read", "seen", "id", "slot", "part")
+                   "date", "timestamp", "read", "seen", "id", "slot", "part",
+                   # mu300-sms 实际落盘格式（设备实测 2026-12-24）
+                   "dir", "status", "scts", "received", "source", "sim_index",
+                   "coding", "fingerprint", "multipart_ref", "multipart_total",
+                   "multipart_part", "multipart_hashes", "length")
 
 
 def parse_sms_file(path):
